@@ -1,137 +1,157 @@
+-- ---------------------------------------------------------------------
 -- 1. Проверка внешних ключей
+-- ---------------------------------------------------------------------
 SELECT
-    tc.table_name       AS таблица,
-    kcu.column_name     AS столбец,
-    tc.constraint_name  AS имя_ключа,
-    ccu.table_name      AS главная_таблица,
-    ccu.column_name     AS главный_столбец
-FROM information_schema.table_constraints tc
-JOIN information_schema.key_column_usage kcu
-    ON tc.constraint_name = kcu.constraint_name
-   AND tc.constraint_schema = kcu.constraint_schema
-   AND tc.table_schema = kcu.table_schema
-JOIN information_schema.constraint_column_usage ccu
-    ON ccu.constraint_name = tc.constraint_name
-   AND ccu.constraint_schema = tc.constraint_schema
-WHERE tc.constraint_type = 'FOREIGN KEY'
-  AND tc.table_schema = 'public'
-  AND tc.table_name = 'correspondence';
+    conname                         AS constraint_name,
+    conrelid::regclass              AS child_table,
+    confrelid::regclass             AS parent_table,
+    pg_get_constraintdef(oid)       AS definition,
+    convalidated                    AS is_validated
+FROM pg_constraint
+WHERE contype = 'f'
+  AND connamespace = 'public'::regnamespace;
 
+
+-- ---------------------------------------------------------------------
 -- 2. Нарушение ссылочной целостности
+-- ---------------------------------------------------------------------
+-- 2.1. Попытка вставить запись с несуществующим видом.
+INSERT INTO public.correspondence (tracking_number, type_code, weight, sender_code, stamps_amount)
+VALUES ('RB999999999RU', 99, 1.00, 'S001', 50.00);
+
+-- 2.2. Обходной путь: снять ключ, добавить "битые" записи,
 ALTER TABLE public.correspondence
     DROP CONSTRAINT IF EXISTS fk_correspondence_type;
-
-DELETE FROM public.correspondence
-WHERE tracking_number = 'BAD-TRACK-1';
-
-DELETE FROM public.correspondence_types
-WHERE type_code = 101
-  AND type_name = 'Тестовый вид';
 
 INSERT INTO public.correspondence
-    (tracking_number, type_code, weight, length, width, height,
-     sender_code, stamps_amount)
+    (tracking_number, type_code, weight, length, width, height, sender_code, stamps_amount)
 VALUES
-    ('BAD-TRACK-1', 99, 1.5, 10, 10, 10,
-     'TEST-SENDER', 100.00);
+    ('RB200000001RU', 91, 1.20, 20.00, 15.00, 5.00, 'S001', 45.00),
+    ('RB200000002RU', 92, 0.80, 25.00, 12.00, 3.00, 'S002', 30.00),
+    ('RB200000003RU', 93, 3.50, 40.00, 30.00, 8.00, 'S003', 95.50)
+ON CONFLICT (tracking_number) DO NOTHING;
 
-INSERT INTO public.correspondence_types
-    (type_code, type_name, packaging, min_weight, max_weight)
-VALUES
-    (101, 'Тестовый вид', 'Коробка', 1.0, 10.0);
-
--- 3. Левостороннее соединение
-SELECT
-    c.tracking_number,
-    c.type_code AS код_вида_корреспонденции,
-    c.weight,
-    c.length,
-    c.width,
-    c.height,
-    c.sender_code,
-    c.stamps_amount,
-    ct.type_name,
-    ct.packaging,
-    ct.min_weight,
-    ct.max_weight
-FROM public.correspondence c
-LEFT JOIN public.correspondence_types ct
-    ON c.type_code = ct.type_code;
-
--- 4. Правостороннее соединение
-SELECT
-    c.tracking_number,
-    c.type_code AS код_вида_корреспонденции,
-    c.weight,
-    c.length,
-    c.width,
-    c.height,
-    c.sender_code,
-    c.stamps_amount,
-    ct.type_name,
-    ct.packaging,
-    ct.min_weight,
-    ct.max_weight
-FROM public.correspondence c
-RIGHT JOIN public.correspondence_types ct
-    ON c.type_code = ct.type_code;
-
--- 5. Симметричное (полное) соединение
-SELECT
-c.tracking_number,
-    c.type_code AS код_вида_корреспонденции,
-    c.weight,
-    c.length,
-    c.width,
-    c.height,
-    c.sender_code,
-    c.stamps_amount,
-    ct.type_code AS код_зарегистрированного_вида,
-    ct.type_name,
-    ct.packaging,
-    ct.min_weight,
-    ct.max_weight
-FROM public.correspondence c
-FULL JOIN public.correspondence_types ct
-    ON c.type_code = ct.type_code;
-
--- 6. Запрос, выявляющий нарушение ссылочной целостности
-SELECT
-    c.tracking_number,
-    c.type_code AS код_вида_в_корреспонденции,
-    ct.type_code AS код_вида_в_справочнике,
-    ct.type_name
-FROM public.correspondence c
-FULL JOIN public.correspondence_types ct
-    ON c.type_code = ct.type_code
-WHERE c.tracking_number IS NULL
-   OR ct.type_code IS NULL;
-
--- 7. Восстановление ссылочной целостности
-DELETE FROM public.correspondence
-WHERE tracking_number IN ('BAD-TRACK-999', 'BAD-TRACK-1')
-AND type_code = 99;
-
-DELETE FROM public.correspondence_types
-WHERE type_code = 101
-  AND type_name = 'Тестовый вид';
-
-ALTER TABLE public.correspondence
-    DROP CONSTRAINT IF EXISTS fk_correspondence_type;
-
-ALTER TABLE public.correspondence
+ALTER TABLE ONLY public.correspondence
     ADD CONSTRAINT fk_correspondence_type
-    FOREIGN KEY (type_code)
-    REFERENCES public.correspondence_types (type_code)
-    ON UPDATE CASCADE
-    ON DELETE RESTRICT;
+    FOREIGN KEY (type_code) REFERENCES public.correspondence_types(type_code)
+    ON UPDATE CASCADE ON DELETE RESTRICT
+    NOT VALID;
 
+
+-- ---------------------------------------------------------------------
+-- 3. Левостороннее соединение (LEFT JOIN)
+-- ---------------------------------------------------------------------
 SELECT
     c.tracking_number,
-    c.type_code AS код_вида_в_корреспонденции,
-    ct.type_code AS код_вида_в_справочнике,
-    ct.type_name
-FROM public.correspondence c
-LEFT JOIN public.correspondence_types ct
-    ON c.type_code = ct.type_code
-WHERE ct.type_code IS NULL;
+    c.type_code      AS corr_type_code,
+    c.weight,
+    c.length,
+    c.width,
+    c.height,
+    c.sender_code,
+    c.stamps_amount,
+    t.type_code      AS type_type_code,
+    t.type_name,
+    t.packaging,
+    t.min_weight,
+    t.max_weight
+FROM public.correspondence AS c
+LEFT JOIN public.correspondence_types AS t
+       ON c.type_code = t.type_code
+ORDER BY t.type_code NULLS FIRST, c.tracking_number;
+
+
+-- ---------------------------------------------------------------------
+-- 4. Правостороннее соединение (RIGHT JOIN)
+-- ---------------------------------------------------------------------
+SELECT
+    c.tracking_number,
+    c.type_code      AS corr_type_code,
+    c.weight,
+    c.length,
+    c.width,
+    c.height,
+    c.sender_code,
+    c.stamps_amount,
+    t.type_code      AS type_type_code,
+    t.type_name,
+    t.packaging,
+    t.min_weight,
+    t.max_weight
+FROM public.correspondence AS c
+RIGHT JOIN public.correspondence_types AS t
+        ON c.type_code = t.type_code
+ORDER BY t.type_code, c.tracking_number NULLS FIRST;
+
+
+-- ---------------------------------------------------------------------
+-- 5. Симметричное (полное) соединение (FULL JOIN)
+-- ---------------------------------------------------------------------
+SELECT
+    c.tracking_number,
+    c.type_code      AS corr_type_code,
+    c.weight,
+    c.length,
+    c.width,
+    c.height,
+    c.sender_code,
+    c.stamps_amount,
+    t.type_code      AS type_type_code,
+    t.type_name,
+    t.packaging,
+    t.min_weight,
+    t.max_weight
+FROM public.correspondence AS c
+FULL JOIN public.correspondence_types AS t
+       ON c.type_code = t.type_code
+ORDER BY t.type_code NULLS FIRST, c.tracking_number NULLS LAST;
+
+
+-- ---------------------------------------------------------------------
+-- 6. Запрос, выявляющий нарушение ссылочной целостности
+-- ---------------------------------------------------------------------
+SELECT c.*
+FROM public.correspondence AS c
+LEFT JOIN public.correspondence_types AS t
+       ON c.type_code = t.type_code
+WHERE t.type_code IS NULL;
+
+SELECT c.*
+FROM public.correspondence AS c
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.correspondence_types AS t
+    WHERE t.type_code = c.type_code
+);
+
+SELECT t.*
+FROM public.correspondence_types AS t
+LEFT JOIN public.correspondence AS c
+       ON c.type_code = t.type_code
+WHERE c.tracking_number IS NULL;
+
+
+-- ---------------------------------------------------------------------
+-- 7. Восстановление ссылочной целостности
+-- ---------------------------------------------------------------------
+INSERT INTO public.correspondence_types (type_code, type_name, packaging)
+SELECT DISTINCT c.type_code,
+       'Вид ' || c.type_code || ' (восстановлен)',
+       'Не указана'
+FROM public.correspondence AS c
+LEFT JOIN public.correspondence_types AS t
+       ON c.type_code = t.type_code
+WHERE t.type_code IS NULL;
+
+ALTER TABLE public.correspondence
+    VALIDATE CONSTRAINT fk_correspondence_type;
+
+SELECT c.*
+FROM public.correspondence AS c
+LEFT JOIN public.correspondence_types AS t
+       ON c.type_code = t.type_code
+WHERE t.type_code IS NULL;
+
+SELECT conname, convalidated
+FROM pg_constraint
+WHERE conname = 'fk_correspondence_type';
