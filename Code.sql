@@ -41,21 +41,7 @@ ALTER TABLE ONLY public.correspondence
 -- ---------------------------------------------------------------------
 -- 3. Левостороннее соединение (LEFT JOIN)
 -- ---------------------------------------------------------------------
-SELECT
-    c.tracking_number,
-    c.type_code      AS corr_type_code,
-    c.weight,
-    c.length,
-    c.width,
-    c.height,
-    c.sender_code,
-    c.stamps_amount,
-    t.type_code      AS type_type_code,
-    t.type_name,
-    t.packaging,
-    t.min_weight,
-    t.max_weight
-FROM public.correspondence AS c
+SELECT * FROM public.correspondence AS c
 LEFT JOIN public.correspondence_types AS t
        ON c.type_code = t.type_code
 ORDER BY t.type_code NULLS FIRST, c.tracking_number;
@@ -64,21 +50,7 @@ ORDER BY t.type_code NULLS FIRST, c.tracking_number;
 -- ---------------------------------------------------------------------
 -- 4. Правостороннее соединение (RIGHT JOIN)
 -- ---------------------------------------------------------------------
-SELECT
-    c.tracking_number,
-    c.type_code      AS corr_type_code,
-    c.weight,
-    c.length,
-    c.width,
-    c.height,
-    c.sender_code,
-    c.stamps_amount,
-    t.type_code      AS type_type_code,
-    t.type_name,
-    t.packaging,
-    t.min_weight,
-    t.max_weight
-FROM public.correspondence AS c
+SELECT * FROM public.correspondence AS c
 RIGHT JOIN public.correspondence_types AS t
         ON c.type_code = t.type_code
 ORDER BY t.type_code, c.tracking_number NULLS FIRST;
@@ -87,21 +59,7 @@ ORDER BY t.type_code, c.tracking_number NULLS FIRST;
 -- ---------------------------------------------------------------------
 -- 5. Симметричное (полное) соединение (FULL JOIN)
 -- ---------------------------------------------------------------------
-SELECT
-    c.tracking_number,
-    c.type_code      AS corr_type_code,
-    c.weight,
-    c.length,
-    c.width,
-    c.height,
-    c.sender_code,
-    c.stamps_amount,
-    t.type_code      AS type_type_code,
-    t.type_name,
-    t.packaging,
-    t.min_weight,
-    t.max_weight
-FROM public.correspondence AS c
+SELECT * FROM public.correspondence AS c
 FULL JOIN public.correspondence_types AS t
        ON c.type_code = t.type_code
 ORDER BY t.type_code NULLS FIRST, c.tracking_number NULLS LAST;
